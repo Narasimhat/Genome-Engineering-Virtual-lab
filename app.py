@@ -158,6 +158,7 @@ def init_state():
         guide_choice=None,
         ssodn_choice=None,
         delivery_locked=False,
+        delivery_step=0,  # Track current step in delivery protocol
         confluency="Optimal (70–80%) ✅",
         tryple_time="6–7 min ✅",
         centrifuge_ok="Yes (300 g, 5 min) ✅",
@@ -171,6 +172,7 @@ def init_state():
         recovery_media="StemFlex + CloneR ✅",
         coating="Geltrex (pre-coated) ✅",
         density="Optimal ✅",
+        protocol_notes=[],  # Lab notebook entries
         bulk_locked=False,
         bulk_decision=None,
         bulk_selected=None,
@@ -372,6 +374,204 @@ def require_project():
         st.stop()
 
 # ============================
+# Delivery helpers (immersive lab experience)
+# ============================
+def add_lab_note(note):
+    """Add an observation to the lab notebook"""
+    if "protocol_notes" not in st.session_state:
+        st.session_state.protocol_notes = []
+    st.session_state.protocol_notes.append(note)
+
+def show_microscope_view(confluency):
+    """Show simulated microscope view of cells"""
+    import matplotlib.patches as patches
+
+    fig, ax = plt.subplots(figsize=(6, 4))
+    ax.set_xlim(0, 10)
+    ax.set_ylim(0, 10)
+    ax.set_aspect('equal')
+    ax.set_facecolor('#f0f0f0')
+    ax.set_title("🔬 Microscope View (10x objective)", fontsize=12, pad=10)
+    ax.axis('off')
+
+    # Determine cell density based on confluency
+    if "Too low" in confluency:
+        num_cells = 15
+        color = '#ff9999'
+        status = "⚠️ Cells too sparse - suboptimal for electroporation"
+    elif "Too high" in confluency:
+        num_cells = 60
+        color = '#ffcc99'
+        status = "⚠️ Overgrown - cells stressed and clumping"
+    else:
+        num_cells = 35
+        color = '#99ff99'
+        status = "✅ Healthy, 70-80% confluent - ready for passage"
+
+    # Draw cells
+    np.random.seed(42)
+    for i in range(num_cells):
+        x = np.random.uniform(0.5, 9.5)
+        y = np.random.uniform(0.5, 9.5)
+        size = np.random.uniform(0.3, 0.5)
+        cell = patches.Circle((x, y), size, color=color, alpha=0.7, ec='black', linewidth=0.5)
+        ax.add_patch(cell)
+
+    # Add status text
+    ax.text(5, 0.5, status, ha='center', fontsize=9,
+            bbox=dict(boxstyle='round', facecolor='white', alpha=0.8))
+
+    return fig
+
+def show_pellet_view(pellet_found):
+    """Show tube with pellet visualization"""
+    fig, ax = plt.subplots(figsize=(3, 5))
+    ax.set_xlim(0, 2)
+    ax.set_ylim(0, 6)
+    ax.axis('off')
+    ax.set_title("🧪 15mL Conical Tube", fontsize=11)
+
+    # Draw tube
+    tube = patches.Rectangle((0.4, 0.5), 1.2, 4.5,
+                             fill=False, edgecolor='black', linewidth=2)
+    ax.add_patch(tube)
+
+    # Draw cap
+    cap = patches.Rectangle((0.3, 5.0), 1.4, 0.4,
+                            facecolor='#4169E1', edgecolor='black', linewidth=1.5)
+    ax.add_patch(cap)
+
+    if "Yes" in pellet_found:
+        # Show pellet at bottom
+        pellet = patches.Wedge((1, 0.7), 0.5, 0, 180,
+                              facecolor='#f5deb3', edgecolor='#8b7355', linewidth=1.5)
+        ax.add_patch(pellet)
+        ax.text(1, 2.5, "✅ Visible pellet\n~1-2mm diameter\n(~1M cells)",
+               ha='center', fontsize=8, style='italic',
+               bbox=dict(boxstyle='round', facecolor='lightgreen', alpha=0.7))
+    else:
+        # Show no pellet
+        ax.text(1, 2.5, "❌ No pellet visible!\nCells may be lost\nCheck centrifuge\nsettings",
+               ha='center', fontsize=8, color='red',
+               bbox=dict(boxstyle='round', facecolor='#ffcccc', alpha=0.7))
+
+    return fig
+
+def show_electroporation_animation(bubbles, program):
+    """Show Neon tip with RNP complex"""
+    fig, ax = plt.subplots(figsize=(4, 5))
+    ax.set_xlim(0, 3)
+    ax.set_ylim(0, 6)
+    ax.axis('off')
+    ax.set_title("⚡ Neon Electroporation Tip", fontsize=11, weight='bold')
+
+    # Draw pipette tip
+    tip_x = [0.8, 1.5, 1.5, 0.8]
+    tip_y = [5, 5, 1, 1.5]
+    ax.fill(tip_x + [1.5, 2.2, 2.2, 1.5],
+            tip_y + [5, 5, 1.5, 1],
+            color='yellow', alpha=0.3, edgecolor='black', linewidth=2)
+
+    # Draw cell suspension inside
+    suspension = patches.Rectangle((0.9, 1.5), 1.2, 3,
+                                  facecolor='#ffebcd', alpha=0.6)
+    ax.add_patch(suspension)
+
+    # Draw cells
+    np.random.seed(10)
+    for i in range(12):
+        x = np.random.uniform(1.0, 2.0)
+        y = np.random.uniform(1.8, 4.2)
+        cell = patches.Circle((x, y), 0.08, color='#ff9999', alpha=0.8, ec='red', linewidth=0.5)
+        ax.add_patch(cell)
+
+    # Show bubbles if present
+    if "Yes" in bubbles:
+        for i in range(8):
+            bx = np.random.uniform(1.0, 2.0)
+            by = np.random.uniform(2.0, 4.5)
+            bubble = patches.Circle((bx, by), 0.12, color='white',
+                                   alpha=0.8, ec='blue', linewidth=1, linestyle='--')
+            ax.add_patch(bubble)
+        ax.text(1.5, 0.7, "⚠️ BUBBLES DETECTED!\nMay cause arcing",
+               ha='center', fontsize=8, color='red',
+               bbox=dict(boxstyle='round', facecolor='#ffcccc'))
+    else:
+        ax.text(1.5, 0.7, "✅ No bubbles\nReady to pulse",
+               ha='center', fontsize=8, color='green',
+               bbox=dict(boxstyle='round', facecolor='lightgreen'))
+
+    # Show program settings
+    program_text = program.split('✅')[0].strip() if '✅' in program else program
+    ax.text(1.5, 5.5, f"Program: {program_text}",
+           ha='center', fontsize=7, weight='bold',
+           bbox=dict(boxstyle='round', facecolor='lightblue'))
+
+    return fig
+
+def show_recovery_plate(density, coating):
+    """Show recovery plate view"""
+    fig, ax = plt.subplots(figsize=(5, 4))
+    ax.set_xlim(0, 10)
+    ax.set_ylim(0, 8)
+    ax.set_aspect('equal')
+    ax.set_facecolor('#e8f4f8')
+    ax.set_title("🧫 Recovery Plate (6-well)", fontsize=11, weight='bold')
+    ax.axis('off')
+
+    # Draw 6-well plate
+    well_positions = [(1.5, 5), (5, 5), (8.5, 5), (1.5, 2), (5, 2), (8.5, 2)]
+
+    for i, (x, y) in enumerate(well_positions):
+        # Well circle
+        well = patches.Circle((x, y), 1, facecolor='white',
+                             edgecolor='black', linewidth=2)
+        ax.add_patch(well)
+
+        # Coating indication
+        if "Geltrex" in coating or "Matrigel" in coating:
+            coating_circle = patches.Circle((x, y), 0.95,
+                                          facecolor='#e6f3ff', alpha=0.5)
+            ax.add_patch(coating_circle)
+
+        # Add cells if this is the experimental well (well 1)
+        if i == 0:
+            np.random.seed(20)
+            if "sparse" in density.lower():
+                num_cells = 8
+                status_color = '#ffcccc'
+                status = "Too sparse"
+            elif "dense" in density.lower():
+                num_cells = 40
+                status_color = '#ffeecc'
+                status = "Too dense"
+            else:
+                num_cells = 20
+                status_color = '#ccffcc'
+                status = "Optimal"
+
+            for _ in range(num_cells):
+                cx = x + np.random.uniform(-0.7, 0.7)
+                cy = y + np.random.uniform(-0.7, 0.7)
+                if np.sqrt((cx-x)**2 + (cy-y)**2) < 0.9:
+                    cell = patches.Circle((cx, cy), 0.08,
+                                        color='#ff9999', alpha=0.7, ec='red', linewidth=0.3)
+                    ax.add_patch(cell)
+
+            # Label
+            ax.text(x, y-1.5, f"Cells plated\n{status}",
+                   ha='center', fontsize=7,
+                   bbox=dict(boxstyle='round', facecolor=status_color, alpha=0.7))
+
+    # Coating status
+    coating_status = "✅ Pre-coated" if "Geltrex" in coating else "⚠️ " + coating
+    ax.text(5, 0.5, f"Coating: {coating_status}",
+           ha='center', fontsize=9, weight='bold',
+           bbox=dict(boxstyle='round', facecolor='white', alpha=0.8))
+
+    return fig
+
+# ============================
 # UI
 # ============================
 with st.sidebar:
@@ -479,75 +679,550 @@ with tabs[1]:
     else:
         st.success("Design is locked. Continue to **Delivery**.")
 
-# TAB 3
+# TAB 3 - IMMERSIVE LAB EXPERIENCE
 with tabs[2]:
     require_project()
     if not st.session_state.design_locked:
         st.warning("Lock **Design** first before delivery.")
         st.stop()
 
-    st.subheader("3) Delivery (RNP electroporation – Neon)")
+    st.subheader("3) 🧪 Delivery Day - RNP Electroporation Protocol")
     st.write(f"Status: **{locked_badge(st.session_state.delivery_locked)}**")
 
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.markdown("### Cell preparation")
-        st.session_state.confluency = st.radio("Confluency", ["Too low (<50%)", "Optimal (70–80%) ✅", "Too high (>90%)"],
-                                               index=["Too low (<50%)","Optimal (70–80%) ✅","Too high (>90%)"].index(st.session_state.confluency),
-                                               disabled=st.session_state.delivery_locked)
-        st.session_state.tryple_time = st.radio("TrypLE time", ["3 min", "6–7 min ✅", "10 min"],
-                                                index=["3 min","6–7 min ✅","10 min"].index(st.session_state.tryple_time),
-                                                disabled=st.session_state.delivery_locked)
-        st.session_state.centrifuge_ok = st.radio("Centrifugation", ["Yes (300 g, 5 min) ✅", "No (wrong speed/time)"],
-                                                  index=["Yes (300 g, 5 min) ✅","No (wrong speed/time)"].index(st.session_state.centrifuge_ok),
-                                                  disabled=st.session_state.delivery_locked)
-    with col2:
-        st.markdown("### Pellet handling")
-        st.session_state.pellet_found = st.radio("Pellet identified?", ["Yes ✅", "No"],
-                                                 index=["Yes ✅","No"].index(st.session_state.pellet_found),
-                                                 disabled=st.session_state.delivery_locked)
-        st.session_state.aspirate_tool = st.radio("Remove supernatant with…", ["Pasteur pipette ✅", "Serological pipette"],
-                                                  index=["Pasteur pipette ✅","Serological pipette"].index(st.session_state.aspirate_tool),
-                                                  disabled=st.session_state.delivery_locked)
-        st.session_state.buffer_choice = st.radio("Resuspend in…", ["R buffer ✅", "PBS"],
-                                                  index=["R buffer ✅","PBS"].index(st.session_state.buffer_choice),
-                                                  disabled=st.session_state.delivery_locked)
-        st.session_state.rna_cas_ratio = st.slider("sgRNA : Cas9 (molar)", 0.5, 2.0, float(st.session_state.rna_cas_ratio), 0.1,
-                                                   disabled=st.session_state.delivery_locked)
-    with col3:
-        st.markdown("### Neon + Recovery")
-        st.session_state.buffer_e_added = st.radio("Electrolytic Buffer E added?", ["Yes ✅", "No"],
-                                                   index=["Yes ✅","No"].index(st.session_state.buffer_e_added),
-                                                   disabled=st.session_state.delivery_locked)
-        st.session_state.bubbles = st.radio("Bubbles in tip?", ["No ✅", "Yes"],
-                                            index=["No ✅","Yes"].index(st.session_state.bubbles),
-                                            disabled=st.session_state.delivery_locked)
-        st.session_state.neon_program = st.radio("Program", ["1200 V • 30 ms • 1 pulse ✅", "Custom (too harsh)", "Custom (too mild)"],
-                                                 index=["1200 V • 30 ms • 1 pulse ✅","Custom (too harsh)","Custom (too mild)"].index(st.session_state.neon_program),
-                                                 disabled=st.session_state.delivery_locked)
-        st.session_state.recovery_media = st.radio("Recovery medium", ["StemFlex + CloneR ✅", "StemFlex (no CloneR)"],
-                                                   index=["StemFlex + CloneR ✅","StemFlex (no CloneR)"].index(st.session_state.recovery_media),
-                                                   disabled=st.session_state.delivery_locked)
-        st.session_state.coating = st.radio("Coating", ["Geltrex (pre-coated) ✅", "Matrigel", "Uncoated"],
-                                            index=["Geltrex (pre-coated) ✅","Matrigel","Uncoated"].index(st.session_state.coating),
-                                            disabled=st.session_state.delivery_locked)
-        st.session_state.density = st.radio("Plating density", ["Optimal ✅", "Too sparse", "Too dense"],
-                                            index=["Optimal ✅","Too sparse","Too dense"].index(st.session_state.density),
-                                            disabled=st.session_state.delivery_locked)
+    # Protocol header
+    st.markdown("""
+    <div style='background-color: #e3f2fd; padding: 15px; border-radius: 5px; border-left: 5px solid #1976d2;'>
+    <b>📋 Protocol: iPSC RNP Electroporation using Neon Transfection System</b><br>
+    <i>Estimated time: ~90 minutes | Biosafety Level: BSL-2 | Location: TC Room</i><br>
+    ⚠️ <b>Critical:</b> Work quickly but carefully - cells are sensitive to room temperature exposure
+    </div>
+    """, unsafe_allow_html=True)
 
-    viability, delivery_eff, stress = delivery_scores()
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Predicted viability", f"{viability}/100")
-    c2.metric("Predicted delivery/cutting", f"{delivery_eff}/100")
-    c3.metric("Stress score (hidden in real life)", f"{stress}/100")
+    st.markdown("---")
 
-    if not st.session_state.delivery_locked:
-        if st.button("🔒 Lock Delivery Run", use_container_width=True):
-            st.session_state.delivery_locked = True
-            st.success("Delivery locked. Continue to **Bulk Analysis**.")
+    # Step-by-step protocol workflow
+    steps = [
+        "1️⃣ Pre-check: Cell Culture Assessment",
+        "2️⃣ Cell Harvesting & Centrifugation",
+        "3️⃣ Pellet Handling & Resuspension",
+        "4️⃣ RNP Complex Assembly",
+        "5️⃣ Electroporation Setup",
+        "6️⃣ Pulse & Recovery",
+    ]
+
+    # Progress indicator
+    current_step = min(st.session_state.delivery_step, len(steps)-1)
+    progress_cols = st.columns(len(steps))
+    for idx, (col, step_name) in enumerate(zip(progress_cols, steps)):
+        with col:
+            if idx < st.session_state.delivery_step:
+                st.markdown(f"<div style='text-align: center; color: green;'>✅<br><small>{step_name}</small></div>", unsafe_allow_html=True)
+            elif idx == st.session_state.delivery_step:
+                st.markdown(f"<div style='text-align: center; color: blue;'>🔵<br><small><b>{step_name}</b></small></div>", unsafe_allow_html=True)
+            else:
+                st.markdown(f"<div style='text-align: center; color: gray;'>⚪<br><small>{step_name}</small></div>", unsafe_allow_html=True)
+
+    st.markdown("---")
+
+    # STEP 1: Cell Culture Assessment
+    if st.session_state.delivery_step == 0 and not st.session_state.delivery_locked:
+        st.markdown("### 1️⃣ PRE-CHECK: Cell Culture Assessment")
+
+        col1, col2 = st.columns([1.2, 1])
+
+        with col1:
+            st.markdown("""
+            **🔬 Task:** Examine your iPSC culture under the microscope
+            - Check confluency (optimal: 70-80%)
+            - Look for healthy colony morphology
+            - Confirm no differentiation or contamination
+            """)
+
+            st.session_state.confluency = st.radio(
+                "What do you observe under the microscope?",
+                ["Too low (<50%)", "Optimal (70–80%) ✅", "Too high (>90%)"],
+                index=["Too low (<50%)","Optimal (70–80%) ✅","Too high (>90%)"].index(st.session_state.confluency),
+                help="Confluency affects cell health and electroporation efficiency"
+            )
+
+            # Real-time feedback
+            if "Optimal" in st.session_state.confluency:
+                st.success("✅ **Lab supervisor says:** Perfect! Cells look healthy and ready. Proceed to harvesting.")
+            elif "Too low" in st.session_state.confluency:
+                st.warning("⚠️ **Lab supervisor says:** Hmm, cells are sparse. You can proceed but expect lower yield. Next time, wait longer before passage.")
+            else:
+                st.error("⚠️ **Lab supervisor says:** Cells are overgrown and stressed. This may reduce viability and transfection efficiency.")
+
+        with col2:
+            # Show microscope view
+            fig = show_microscope_view(st.session_state.confluency)
+            st.pyplot(fig, clear_figure=True)
+
+        if st.button("✅ Proceed to Cell Harvesting", use_container_width=True, type="primary"):
+            st.session_state.delivery_step = 1
+            add_lab_note(f"T0: Started protocol. Confluency observed: {st.session_state.confluency}")
             st.rerun()
+
+    # STEP 2: Cell Harvesting
+    elif st.session_state.delivery_step == 1 and not st.session_state.delivery_locked:
+        st.markdown("### 2️⃣ Cell Harvesting & Centrifugation")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            st.markdown("""
+            **📝 Protocol Steps:**
+            1. Aspirate spent media from culture
+            2. Wash with 1mL PBS (pre-warmed, 37°C)
+            3. Add 500µL TrypLE Express
+            4. Incubate at 37°C
+            5. Add 1mL StemFlex to neutralize
+            6. Transfer to 15mL conical tube
+            7. Centrifuge to pellet cells
+            """)
+
+            st.session_state.tryple_time = st.radio(
+                "⏱️ How long did you incubate with TrypLE?",
+                ["3 min", "6–7 min ✅", "10 min"],
+                index=["3 min","6–7 min ✅","10 min"].index(st.session_state.tryple_time),
+                help="TrypLE timing is critical - too short = clumps, too long = cell damage"
+            )
+
+            if "6–7 min" in st.session_state.tryple_time:
+                st.success("✅ Optimal timing! Cells should be nicely dissociated.")
+            elif "3 min" in st.session_state.tryple_time:
+                st.warning("⚠️ Might be too short - check for cell clumps. May affect viability.")
+            else:
+                st.error("⚠️ Too long! Extended TrypLE exposure can damage iPSCs.")
+
+            st.markdown("---")
+
+            st.session_state.centrifuge_ok = st.radio(
+                "🔄 Centrifuge settings used:",
+                ["Yes (300 g, 5 min) ✅", "No (wrong speed/time)"],
+                index=["Yes (300 g, 5 min) ✅","No (wrong speed/time)"].index(st.session_state.centrifuge_ok),
+                help="Gentle centrifugation prevents cell damage"
+            )
+
+            if "Yes" in st.session_state.centrifuge_ok:
+                st.success("✅ Correct settings for iPSCs")
+            else:
+                st.error("⚠️ Wrong settings may cause cell loss or damage!")
+
+        with col2:
+            st.info("""
+            **💡 Pro Tips:**
+            - Pre-warm all media to 37°C
+            - Don't over-dissociate - single cells are stressed
+            - Keep cells at RT for minimal time
+            - Use swing-bucket rotor, not fixed angle
+            """)
+
+            st.warning("""
+            **⚠️ Common Mistakes:**
+            - Forgetting to neutralize TrypLE
+            - Too high centrifuge speed (>500g)
+            - Letting cells sit at room temp >10 min
+            """)
+
+        col3, col4 = st.columns(2)
+        with col3:
+            if st.button("⬅️ Back to Pre-check", use_container_width=True):
+                st.session_state.delivery_step = 0
+                st.rerun()
+        with col4:
+            if st.button("✅ Proceed to Pellet Handling", use_container_width=True, type="primary"):
+                st.session_state.delivery_step = 2
+                add_lab_note(f"T+15: Cells harvested. TrypLE: {st.session_state.tryple_time}, Centrifuge: {st.session_state.centrifuge_ok}")
+                st.rerun()
+
+    # STEP 3: Pellet Handling
+    elif st.session_state.delivery_step == 2 and not st.session_state.delivery_locked:
+        st.markdown("### 3️⃣ Pellet Handling & Resuspension")
+
+        col1, col2 = st.columns([1.3, 1])
+
+        with col1:
+            st.markdown("**🔍 Critical Step: Inspect the pellet**")
+
+            st.session_state.pellet_found = st.radio(
+                "Do you see a cell pellet at the bottom of the tube?",
+                ["Yes ✅", "No"],
+                index=["Yes ✅","No"].index(st.session_state.pellet_found),
+                help="Pellet should be ~1-2mm diameter, beige/white color"
+            )
+
+            if "Yes" in st.session_state.pellet_found:
+                st.success("✅ Great! You can see the pellet. Handle carefully - it's loose!")
+            else:
+                st.error("❌ **STOP!** No pellet means cells were lost. Check centrifuge settings and tube integrity. This run may fail.")
+
+            st.markdown("---")
+
+            st.session_state.aspirate_tool = st.radio(
+                "Tool for removing supernatant:",
+                ["Pasteur pipette ✅", "Serological pipette"],
+                index=["Pasteur pipette ✅","Serological pipette"].index(st.session_state.aspirate_tool),
+                help="Gentleness matters - don't disturb the pellet!"
+            )
+
+            if "Pasteur" in st.session_state.aspirate_tool:
+                st.success("✅ Good choice - gentle aspiration minimizes pellet disturbance")
+            else:
+                st.warning("⚠️ Serological pipettes can create strong vacuum - risk of losing pellet!")
+
+            st.markdown("---")
+
+            st.session_state.buffer_choice = st.radio(
+                "Resuspension buffer:",
+                ["R buffer ✅", "PBS"],
+                index=["R buffer ✅","PBS"].index(st.session_state.buffer_choice),
+                help="Buffer chemistry matters for electroporation!"
+            )
+
+            if "R buffer" in st.session_state.buffer_choice:
+                st.success("✅ Correct! Neon R buffer is optimized for electroporation (low salt, no phenol red)")
+            else:
+                st.error("❌ PBS has wrong ionic strength for electroporation! Will cause cell death and arcing.")
+
+        with col2:
+            # Show pellet visualization
+            fig = show_pellet_view(st.session_state.pellet_found)
+            st.pyplot(fig, clear_figure=True)
+
+            st.info("""
+            **🎯 Best Practices:**
+            - Tilt tube at 45° when aspirating
+            - Leave ~50µL above pellet, then remove
+            - Don't pipette directly onto pellet
+            - Resuspend gently - no vortexing!
+            """)
+
+        col3, col4 = st.columns(2)
+        with col3:
+            if st.button("⬅️ Back to Harvesting", use_container_width=True):
+                st.session_state.delivery_step = 1
+                st.rerun()
+        with col4:
+            if st.button("✅ Proceed to RNP Assembly", use_container_width=True, type="primary"):
+                st.session_state.delivery_step = 3
+                add_lab_note(f"T+25: Pellet handling. Pellet: {st.session_state.pellet_found}, Tool: {st.session_state.aspirate_tool}, Buffer: {st.session_state.buffer_choice}")
+                st.rerun()
+
+    # STEP 4: RNP Complex Assembly
+    elif st.session_state.delivery_step == 3 and not st.session_state.delivery_locked:
+        st.markdown("### 4️⃣ RNP Complex Assembly")
+
+        col1, col2 = st.columns([1.2, 1])
+
+        with col1:
+            st.markdown("""
+            **⚗️ Preparing the RNP Complex**
+
+            The RNP (Ribonucleoprotein) complex consists of:
+            - **Cas9 protein** (enzyme that cuts DNA)
+            - **sgRNA** (guide that finds target sequence)
+
+            These must be mixed in the correct ratio and given time to complex.
+            """)
+
+            st.session_state.rna_cas_ratio = st.slider(
+                "sgRNA : Cas9 molar ratio",
+                0.5, 2.0,
+                float(st.session_state.rna_cas_ratio),
+                0.1,
+                help="Optimal ratio ensures all Cas9 is bound to guide RNA"
+            )
+
+            if 1.0 <= st.session_state.rna_cas_ratio <= 1.5:
+                st.success(f"✅ Ratio {st.session_state.rna_cas_ratio:.1f}:1 is optimal! Slight excess sgRNA ensures full Cas9 loading.")
+            elif st.session_state.rna_cas_ratio < 1.0:
+                st.warning(f"⚠️ Ratio {st.session_state.rna_cas_ratio:.1f}:1 means excess Cas9 - some will be unguided (non-specific cutting risk)")
+            else:
+                st.warning(f"⚠️ Ratio {st.session_state.rna_cas_ratio:.1f}:1 is very high - wasteful and may affect complex stability")
+
+            st.markdown("---")
+
+            st.info("""
+            **⏱️ Complexing Time:**
+            - Mix Cas9 + sgRNA in PCR tube
+            - Incubate 10-15 min at room temperature
+            - Do NOT heat or freeze
+            - Use within 1 hour of complexing
+            """)
+
+        with col2:
+            st.markdown("""
+            **🧮 Your RNP Recipe**
+            *(for 1 million cells)*
+            """)
+
+            # Calculate amounts based on ratio
+            cas9_ug = 3.0
+            sgrna_ug = cas9_ug * float(st.session_state.rna_cas_ratio) * (160/66)  # MW correction
+
+            st.code(f"""
+Cas9 protein:  {cas9_ug:.1f} µg
+sgRNA:         {sgrna_ug:.1f} µg
+R buffer:      to 10 µL total
+
+→ Mix and incubate 15 min at RT
+→ Proceed immediately after cell prep
+            """, language="text")
+
+            st.warning("""
+            **⚠️ Sterile Technique:**
+            - Work in hood
+            - Use filter tips
+            - Keep reagents on ice
+            - Avoid freeze-thaw cycles
+            """)
+
+        col3, col4 = st.columns(2)
+        with col3:
+            if st.button("⬅️ Back to Pellet Handling", use_container_width=True):
+                st.session_state.delivery_step = 2
+                st.rerun()
+        with col4:
+            if st.button("✅ Proceed to Electroporation", use_container_width=True, type="primary"):
+                st.session_state.delivery_step = 4
+                add_lab_note(f"T+40: RNP assembled. sgRNA:Cas9 ratio = {st.session_state.rna_cas_ratio:.1f}:1")
+                st.rerun()
+
+    # STEP 5: Electroporation Setup
+    elif st.session_state.delivery_step == 4 and not st.session_state.delivery_locked:
+        st.markdown("### 5️⃣ Electroporation Setup - Neon System")
+
+        col1, col2 = st.columns([1.2, 1])
+
+        with col1:
+            st.markdown("**⚡ Setting up the Neon Transfection System**")
+
+            st.session_state.buffer_e_added = st.radio(
+                "Did you add 3mL Buffer E to the Neon tube?",
+                ["Yes ✅", "No"],
+                index=["Yes ✅","No"].index(st.session_state.buffer_e_added),
+                help="Buffer E is the electrolytic buffer - REQUIRED for conductivity"
+            )
+
+            if "Yes" in st.session_state.buffer_e_added:
+                st.success("✅ Good! Buffer E provides the conductive path for the electrical pulse.")
+            else:
+                st.error("❌ **CRITICAL ERROR:** Without Buffer E, the system won't work! No pulse will be delivered.")
+
+            st.markdown("---")
+
+            st.markdown("**Loading the Neon tip:**")
+            st.markdown("""
+            1. Mix cells + RNP complex (10 µL total)
+            2. Draw up into Neon tip (watch for bubbles!)
+            3. Insert tip into station
+            """)
+
+            st.session_state.bubbles = st.radio(
+                "Do you see bubbles in the Neon tip?",
+                ["No ✅", "Yes"],
+                index=["No ✅","Yes"].index(st.session_state.bubbles),
+                help="Bubbles cause arcing and kill cells!"
+            )
+
+            if "No" in st.session_state.bubbles:
+                st.success("✅ Perfect! Clean tip loading = successful electroporation")
+            else:
+                st.error("⚠️ **BUBBLES DETECTED!** This will cause electrical arcing. Reload the tip carefully.")
+
+            st.markdown("---")
+
+            st.session_state.neon_program = st.radio(
+                "Electroporation program:",
+                ["1200 V • 30 ms • 1 pulse ✅", "Custom (too harsh)", "Custom (too mild)"],
+                index=["1200 V • 30 ms • 1 pulse ✅","Custom (too harsh)","Custom (too mild)"].index(st.session_state.neon_program),
+                help="iPSCs are sensitive - program must be optimized"
+            )
+
+            if "1200 V" in st.session_state.neon_program:
+                st.success("✅ Validated program for iPSCs - balances delivery and viability")
+            elif "harsh" in st.session_state.neon_program:
+                st.error("⚠️ Too harsh! High voltage/long pulse kills iPSCs. Expect <30% viability.")
+            else:
+                st.warning("⚠️ Too mild - cells survive but RNP won't enter. Low editing efficiency.")
+
+        with col2:
+            # Show electroporation visualization
+            fig = show_electroporation_animation(st.session_state.bubbles, st.session_state.neon_program)
+            st.pyplot(fig, clear_figure=True)
+
+            st.info("""
+            **🎯 Neon Tips:**
+            - Use 10µL tips (gold band)
+            - Load slowly to avoid bubbles
+            - Insert tip fully into station
+            - Pulse immediately after loading
+            - Don't reuse tips
+            """)
+
+            st.warning("""
+            **⚡ What happens during pulse:**
+            - Electric field permeabilizes membrane
+            - RNP enters through pores
+            - Cells recover in minutes
+            - 60-80% typically survive
+            """)
+
+        col3, col4 = st.columns(2)
+        with col3:
+            if st.button("⬅️ Back to RNP Assembly", use_container_width=True):
+                st.session_state.delivery_step = 3
+                st.rerun()
+        with col4:
+            if st.button("⚡ PULSE & Recover Cells", use_container_width=True, type="primary"):
+                st.session_state.delivery_step = 5
+                add_lab_note(f"T+55: Electroporation performed. Program: {st.session_state.neon_program}, Buffer E: {st.session_state.buffer_e_added}, Bubbles: {st.session_state.bubbles}")
+                st.rerun()
+
+    # STEP 6: Recovery
+    elif st.session_state.delivery_step == 5 and not st.session_state.delivery_locked:
+        st.markdown("### 6️⃣ Pulse Complete - Cell Recovery")
+
+        st.success("⚡ **Pulse delivered!** Cells have been electroporated.")
+
+        col1, col2 = st.columns([1.2, 1])
+
+        with col1:
+            st.markdown("**🧫 Immediate Post-Pulse Recovery**")
+
+            st.markdown("""
+            **Critical next 2 hours:**
+            - Cells are stressed and fragile
+            - Need optimal recovery conditions
+            - CloneR (ROCK inhibitor) prevents anoikis
+            - Gentle handling is essential
+            """)
+
+            st.session_state.recovery_media = st.radio(
+                "Recovery medium used:",
+                ["StemFlex + CloneR ✅", "StemFlex (no CloneR)"],
+                index=["StemFlex + CloneR ✅","StemFlex (no CloneR)"].index(st.session_state.recovery_media),
+                help="CloneR dramatically improves survival of electroporated iPSCs"
+            )
+
+            if "CloneR" in st.session_state.recovery_media:
+                st.success("✅ Excellent! CloneR (ROCK inhibitor) prevents single-cell death. Expect 2-3x better survival.")
+            else:
+                st.warning("⚠️ No CloneR = high death rate. iPSCs are very sensitive to dissociation stress.")
+
+            st.markdown("---")
+
+            st.session_state.coating = st.radio(
+                "Plate coating:",
+                ["Geltrex (pre-coated) ✅", "Matrigel", "Uncoated"],
+                index=["Geltrex (pre-coated) ✅","Matrigel","Uncoated"].index(st.session_state.coating),
+                help="iPSCs require ECM coating for attachment"
+            )
+
+            if "Geltrex" in st.session_state.coating:
+                st.success("✅ Geltrex (reduced growth factor) is ideal for iPSC maintenance")
+            elif "Matrigel" in st.session_state.coating:
+                st.info("✓ Matrigel works but variable lot-to-lot. Geltrex is more consistent.")
+            else:
+                st.error("❌ Uncoated plates = cells won't attach! Total failure expected.")
+
+            st.markdown("---")
+
+            st.session_state.density = st.radio(
+                "Plating density:",
+                ["Optimal ✅", "Too sparse", "Too dense"],
+                index=["Optimal ✅","Too sparse","Too dense"].index(st.session_state.density),
+                help="Density affects recovery and colony formation"
+            )
+
+            if "Optimal" in st.session_state.density:
+                st.success("✅ Good density - cells have space but benefit from paracrine support")
+            elif "sparse" in st.session_state.density:
+                st.warning("⚠️ Too sparse - cells lack paracrine support. Lower survival expected.")
+            else:
+                st.warning("⚠️ Too dense - overcrowding and competition. Suboptimal recovery.")
+
+        with col2:
+            # Show recovery plate
+            fig = show_recovery_plate(st.session_state.density, st.session_state.coating)
+            st.pyplot(fig, clear_figure=True)
+
+            st.info("""
+            **📅 Recovery Timeline:**
+
+            **Day 0 (today):** Electroporation
+            - Keep cells undisturbed 24h
+
+            **Day 1:** First media change
+            - Remove CloneR
+            - Check for attachment
+
+            **Day 2-3:** Recovery phase
+            - Daily media changes
+            - Monitor viability
+
+            **Day 4-7:** Expansion
+            - Colonies should grow
+            - Prepare for genotyping
+            """)
+
+        st.markdown("---")
+
+        # Final summary
+        viability, delivery_eff, stress = delivery_scores()
+        st.markdown("### 📊 Predicted Outcomes")
+
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Expected Viability", f"{viability}%",
+                 delta="Excellent" if viability >= 75 else ("Moderate" if viability >= 50 else "Poor"),
+                 delta_color="normal")
+        c2.metric("Expected Editing", f"{delivery_eff}%",
+                 delta="Strong" if delivery_eff >= 65 else ("Moderate" if delivery_eff >= 45 else "Weak"),
+                 delta_color="normal")
+        c3.metric("Cell Stress Score", f"{stress}%",
+                 delta="Low" if stress <= 20 else ("Moderate" if stress <= 40 else "High"),
+                 delta_color="inverse")
+
+        # Lab notebook summary
+        with st.expander("📓 View Lab Notebook Entries", expanded=True):
+            for note in st.session_state.protocol_notes:
+                st.text(note)
+            st.text(f"T+70: Recovery plating. Media: {st.session_state.recovery_media}, Coating: {st.session_state.coating}, Density: {st.session_state.density}")
+            st.text("T+90: Protocol complete. Plate in incubator (37°C, 5% CO2). First check: 24h.")
+
+        st.markdown("---")
+
+        col3, col4 = st.columns(2)
+        with col3:
+            if st.button("⬅️ Back to Electroporation", use_container_width=True):
+                st.session_state.delivery_step = 4
+                st.rerun()
+        with col4:
+            if st.button("🔒 Lock Delivery & Move to Incubator", use_container_width=True, type="primary"):
+                st.session_state.delivery_locked = True
+                add_lab_note(f"Protocol locked. Expected viability: {viability}%, Expected editing: {delivery_eff}%")
+                st.success("✅ Protocol complete! Cells are in the incubator. Continue to **Bulk Analysis** (Day 7+)")
+                st.balloons()
+                st.rerun()
+
+    # If already locked, show summary
     else:
-        st.success("Delivery is locked. Continue to **Bulk Analysis**.")
+        st.success("✅ Delivery protocol is complete and locked.")
+        st.info("Your electroporated cells are growing in the incubator. After 7-10 days of expansion, you'll harvest cells for bulk edit analysis. Continue to **Bulk Analysis** tab.")
+
+        # Show final summary
+        viability, delivery_eff, stress = delivery_scores()
+        st.markdown("### 📊 Final Protocol Summary")
+
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Viability", f"{viability}%")
+        c2.metric("Editing Efficiency", f"{delivery_eff}%")
+        c3.metric("Stress Score", f"{stress}%")
+
+        with st.expander("📓 Complete Lab Notebook"):
+            for note in st.session_state.protocol_notes:
+                st.text(note)
 
 # TAB 4
 with tabs[3]:
